@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="fi" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9fa">
+  <title>Työpisteseuranta</title>
+  <link rel="stylesheet" href="vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script src="vendor/chart.umd.min.js" defer></script>
+  <script src="analytics.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body class="bg-body-tertiary">
+  <nav class="navbar bg-body border-bottom" aria-label="Päänavigaatio">
+    <div class="container-xxl py-2 gap-2">
+      <h1 class="navbar-brand me-0 mb-0"><a class="text-reset text-decoration-none" href="/">Työpisteseuranta</a></h1>
+      <div class="d-flex align-items-center gap-2">
+        <span class="badge text-bg-secondary" id="source" role="status">Demodata</span>
+        <button class="btn btn-outline-secondary btn-sm" id="settingsButton" type="button" aria-haspopup="dialog" aria-controls="settings">Asetukset</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container-xxl py-4">
+    <p class="text-body-secondary mb-3"><span id="date"></span> · <span id="updated">Ladataan mittauksia…</span></p>
+
+    <p class="alert alert-warning" id="message" role="status" hidden></p>
+
+    <section class="row g-3 mb-3" aria-label="Työpisteen tunnusluvut">
+      <div class="col-12 col-md-4">
+        <article class="card h-100">
+          <div class="card-body">
+            <h2 class="h6 text-body-secondary mb-2">Läsnäolo</h2>
+            <p class="card-title h2 metric-value mb-2" id="presence">–</p>
+            <p class="small text-body-secondary mb-0" id="currentSession">–</p>
+          </div>
+        </article>
+      </div>
+      <div class="col-12 col-md-4">
+        <article class="card h-100">
+          <div class="card-body">
+            <h2 class="h6 text-body-secondary mb-2">Paikalla tänään</h2>
+            <p class="card-title h2 metric-value mb-2" id="total">–</p>
+            <p class="small text-body-secondary mb-0" id="breaks">–</p>
+          </div>
+        </article>
+      </div>
+      <div class="col-12 col-md-4">
+        <article class="card h-100" id="reminderCard">
+          <div class="card-body">
+            <h2 class="h6 text-body-secondary mb-2" id="reminderLabel">Seuraava taukomuistutus</h2>
+            <p class="card-title h2 metric-value mb-2" id="reminder">–</p>
+            <p class="small text-body-secondary mb-0" id="intervalSummary">Taukoväli 45 min</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <div class="row g-3 mb-3">
+      <section class="col-12 col-lg-6"><div class="card h-100">
+        <div class="card-body">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h2 class="h5 card-title mb-0">Läsnäoloaika</h2>
+            <select class="form-select form-select-sm w-auto" id="historyRange" aria-label="Läsnäolohistorian aikaväli">
+              <option value="7" selected>Viimeiset 7 päivää</option>
+              <option value="14">Viimeiset 14 päivää</option>
+              <option value="30">Viimeiset 30 päivää</option>
+            </select>
+          </div>
+          <div class="chart">
+            <canvas id="historyChart" role="img" aria-label="Päivittäinen läsnäoloaika"></canvas>
+            <p class="chart-empty" id="historyEmpty" hidden>Ei läsnäolomittauksia tältä ajalta.</p>
+          </div>
+          <ul class="visually-hidden" id="historyValues" aria-label="Päivittäinen läsnäoloaika lukuarvoina"></ul>
+        </div>
+      </div></section>
+      <section class="col-12 col-lg-6"><div class="card h-100">
+        <div class="card-body">
+          <h2 class="h5 card-title">Työpisteen olosuhteet</h2>
+          <p class="text-body-secondary mb-3" id="conditions">Viimeiset 6 tuntia</p>
+          <div class="chart">
+            <canvas id="conditionsChart" role="img" aria-label="Lämpötila ja ilmankosteus viimeisen kuuden tunnin aikana"></canvas>
+            <p class="chart-empty" id="conditionsEmpty" hidden>Ei lämpötila- tai kosteusmittauksia tältä ajalta.</p>
+          </div>
+        </div>
+      </div></section>
+    </div>
+
+    <section class="card mb-3" aria-labelledby="outputTitle">
+      <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+          <h2 class="h5 card-title" id="outputTitle">Työpisteen merkkivalo</h2>
+          <p class="text-body-secondary mb-0" id="outputStatus" role="status">–</p>
+        </div>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" id="output" type="checkbox" role="switch">
+          <label class="form-check-label" for="output">Merkkivalo päälle</label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="sessionsTitle">
+      <div class="card-body pb-2"><h2 class="h5 card-title" id="sessionsTitle">Tämän päivän läsnäolojaksot</h2></div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th scope="col">Alkoi</th><th scope="col">Päättyi</th><th scope="col">Kesto</th></tr></thead>
+          <tbody id="sessions"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="modal settings-modal p-0 border-0 rounded bg-transparent shadow" id="settings" aria-labelledby="settingsTitle">
+    <form class="modal-content" method="dialog">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="settingsTitle">Asetukset</h2>
+        <button class="btn-close" aria-label="Sulje asetukset"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label" for="interval">Taukoväli</label>
+          <select class="form-select" id="interval" autofocus>
+            <option value="15">15 min</option>
+            <option value="30">30 min</option>
+            <option value="45" selected>45 min</option>
+            <option value="60">60 min</option>
+            <option value="90">90 min</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="sourceMode">Datalähde</label>
+          <select class="form-select" id="sourceMode">
+            <option value="demo">Demomittaukset</option>
+            <option value="live">ESP32-mittaukset</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary">Sulje</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

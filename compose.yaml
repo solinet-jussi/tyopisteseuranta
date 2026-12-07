@@ -1,0 +1,19 @@
+services:
+  dashboard:
+    image: python:3.12-slim
+    network_mode: bridge
+    working_dir: /app
+    command: ["python", "-u", "server.py"]
+    environment:
+      DASHBOARD_ADDRESS: 0.0.0.0
+      DASHBOARD_DB: /data/workstation.sqlite3
+      DASHBOARD_DEVICE_KEY: "${DASHBOARD_DEVICE_KEY:-}"
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:8080"
+      - "${DASHBOARD_DEVICE_BIND:-127.0.0.1}:${DASHBOARD_DEVICE_PORT:-8081}:8081"
+    volumes:
+      - .:/app:ro
+      - workstation-data:/data
+
+volumes:
+  workstation-data:

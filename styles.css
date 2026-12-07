@@ -1,0 +1,39 @@
+.metric-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  position: relative;
+  height: 16rem;
+}
+
+.chart-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  color: var(--bs-secondary-color);
+  text-align: center;
+}
+
+.chart-empty[hidden] {
+  display: none;
+}
+
+.settings-modal {
+  inset: 0;
+  width: min(var(--bs-modal-width), calc(100% - 2rem));
+  height: fit-content;
+  max-height: calc(100% - var(--bs-modal-margin) - var(--bs-modal-margin));
+  margin: var(--bs-modal-margin) auto auto;
+}
+
+.settings-modal[open] {
+  display: block;
+}
+
+.settings-modal::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
