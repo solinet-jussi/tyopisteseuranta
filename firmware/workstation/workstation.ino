@@ -31,10 +31,15 @@ constexpr uint32_t ARRIVAL_MS = 10000;
 constexpr uint32_t FALLBACK_MS = 5 * 60 * 1000;
 constexpr size_t CALIBRATION_SAMPLES = 10;
 constexpr size_t AVERAGE_SAMPLES = 120;
+constexpr float CALM_PERCENT = 3.0f;
+constexpr size_t BASELINE_CALM_SAMPLES = 10;
+constexpr float BASELINE_ALPHA = 1.0f / AVERAGE_SAMPLES;
 
 float deskBaseline = 0;
 float mouseBaseline = 0;
 bool present = false;
+bool hasConfirmedArrival = false;
+size_t consecutiveCalmSamples = 0;
 std::atomic<bool> reportedPresence{false};
 uint32_t strongSince = 0;
 uint32_t lastStrong = 0;
@@ -74,28 +79,47 @@ void calibrate() {
 }
 
 void updatePresence() {
-  const float desk = 100 * (deskBaseline - medianTouch(DESK_TOUCH_PIN)) / deskBaseline;
-  const float mouse = 100 * (mouseBaseline - medianTouch(MOUSE_TOUCH_PIN)) / mouseBaseline;
+  const uint16_t deskRaw = medianTouch(DESK_TOUCH_PIN);
+  const uint16_t mouseRaw = medianTouch(MOUSE_TOUCH_PIN);
+  const float desk = 100 * (deskBaseline - deskRaw) / deskBaseline;
+  const float mouse = 100 * (mouseBaseline - mouseRaw) / mouseBaseline;
   const float hand = mouse - desk;
   const uint32_t now = millis();
+  const float deskDeviation = fabsf(desk);
+  const float handDeviation = fabsf(hand);
 
-  deskSum += fabsf(desk) - deskHistory[historyIndex];
-  handSum += fabsf(hand) - handHistory[historyIndex];
-  deskHistory[historyIndex] = fabsf(desk);
-  handHistory[historyIndex] = fabsf(hand);
+  deskSum += deskDeviation - deskHistory[historyIndex];
+  handSum += handDeviation - handHistory[historyIndex];
+  deskHistory[historyIndex] = deskDeviation;
+  handHistory[historyIndex] = handDeviation;
   historyIndex = (historyIndex + 1) % AVERAGE_SAMPLES;
   if (historySize < AVERAGE_SAMPLES) historySize++;
+
+  const bool calmSample = deskRaw != 0 && mouseRaw != 0 &&
+    deskDeviation < CALM_PERCENT && handDeviation < CALM_PERCENT;
+  if (!calmSample) {
+    consecutiveCalmSamples = 0;
+  } else if (consecutiveCalmSamples < BASELINE_CALM_SAMPLES) {
+    consecutiveCalmSamples++;
+  }
 
   const bool strong = desk > 10 || hand > 10;
   if (strong) {
     if (strongSince == 0) strongSince = now;
     lastStrong = now;
-    if (now - strongSince >= ARRIVAL_MS) present = true;
+    if (now - strongSince >= ARRIVAL_MS) {
+      present = true;
+      hasConfirmedArrival = true;
+    }
   } else {
     strongSince = 0;
     const bool calm = historySize == AVERAGE_SAMPLES &&
-      deskSum < 3 * AVERAGE_SAMPLES && handSum < 3 * AVERAGE_SAMPLES;
+      deskSum < CALM_PERCENT * AVERAGE_SAMPLES && handSum < CALM_PERCENT * AVERAGE_SAMPLES;
     if (calm || now - lastStrong >= FALLBACK_MS) present = false;
+    if (hasConfirmedArrival && calm && consecutiveCalmSamples == BASELINE_CALM_SAMPLES) {
+      deskBaseline += BASELINE_ALPHA * (deskRaw - deskBaseline);
+      mouseBaseline += BASELINE_ALPHA * (mouseRaw - mouseBaseline);
+    }
   }
   reportedPresence.store(present);
 }

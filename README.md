@@ -73,8 +73,7 @@ on tarkoitettu ryhmän omaan, luotettuun lähiverkkoon.
    Library Managerista **DHT sensor library** riippuvuuksineen ja vaihda
    `DHT_PIN` arvosta `-1` arvoon `26`.
 6. Lataa ohjelma. Jätä työpiste tyhjäksi käynnistyksen ensimmäisen kymmenen
-   sekunnin ajaksi, jolloin laite mittaa perustason. Perustason voi mitata
-   uudelleen käynnistämällä ESP32:n uudestaan tyhjällä työpisteellä.
+   sekunnin ajaksi, jolloin laite mittaa molempien anturien perusarvot.
 
 ### 3. Varmista yhteys ja merkkivalon ohjaus
 
@@ -141,7 +140,11 @@ flowchart TD
 
 Arduino-ohjelman oletuksena paikalle tulo vaatii 10 sekunnin vahvan signaalin.
 Poistuminen perustuu kahden minuutin liukuvaan keskiarvoon tai viiteen minuuttiin
-ilman vahvaa havaintoa. Kynnysarvot ovat prototyypin oletuksia. Dashboard
+ilman vahvaa havaintoa. Kun laite on ensin tunnistanut läsnäolon, se alkaa
+siirtää molempien anturien perusarvoja hitaasti kohti uusia lukemia, kun
+kahden minuutin liukuva keskiarvo ja 10 viimeistä peräkkäistä mittausta
+osoittavat rauhallista signaalia. Pelkkä viiden minuutin aikakatkaisu ei
+käynnistä päivitystä. Kynnysarvot ovat prototyypin oletuksia. Dashboard
 laskee läsnäoloajan ESP32:n ilmoittamasta läsnäolotilasta. Se käyttää selaimen
 paikallista vuorokautta ja katkaisee laskennan yli 90 sekunnin mittauskatkossa.
 Poissaolojakso lasketaan päättyneeksi, kun havaitun poistumisen jälkeen
