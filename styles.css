@@ -37,3 +37,7 @@
 .settings-modal::backdrop {
   background: rgb(0 0 0 / 50%);
 }
+
+.sessions-table > :is(thead, tbody) > tr > :first-child {
+  padding-inline-start: var(--bs-card-spacer-x);
+}

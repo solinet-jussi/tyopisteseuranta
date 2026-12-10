@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ESP32-simulaattori · Työpisteseuranta</title>
+  <link rel="stylesheet" href="vendor/bootstrap.min.css">
+  <script src="analytics.js" defer></script>
+  <script src="simulation.js" defer></script>
+  <script src="simulator.js" defer></script>
+</head>
+<body class="bg-body-tertiary">
+  <main class="container py-4">
+    <h1 class="h4 mb-3">ESP32-simulaattori</h1>
+    <div class="card"><div class="card-body">
+      <p class="text-body-secondary mb-1">Kello <time id="clock"></time></p>
+      <p class="mb-3" role="status">Anturin tila · <strong id="sensorState"></strong></p>
+      <div class="d-flex gap-2" role="group" aria-label="Anturin läsnäolohavainto">
+        <button type="button" class="btn btn-outline-primary flex-fill" id="present">Paikalla</button>
+        <button type="button" class="btn btn-outline-primary flex-fill" id="absent">Poissa</button>
+      </div>
+    </div></div>
+    <p class="text-danger mt-3 mb-0" id="message" role="status" hidden></p>
+    <button type="button" class="btn btn-outline-secondary btn-sm mt-3" id="restart">Palauta lähtötilanne</button>
+  </main>
+</body>
+</html>

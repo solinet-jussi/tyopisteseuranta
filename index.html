@@ -9,14 +9,16 @@
   <link rel="stylesheet" href="styles.css">
   <script src="vendor/chart.umd.min.js" defer></script>
   <script src="analytics.js" defer></script>
+  <script src="simulation.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body class="bg-body-tertiary">
   <nav class="navbar bg-body border-bottom" aria-label="Päänavigaatio">
     <div class="container-xxl py-2 gap-2">
       <h1 class="navbar-brand me-0 mb-0"><a class="text-reset text-decoration-none" href="/">Työpisteseuranta</a></h1>
-      <div class="d-flex align-items-center gap-2">
-        <span class="badge text-bg-secondary" id="source" role="status">Demodata</span>
+      <div class="d-flex flex-wrap justify-content-end align-items-center gap-2 ms-auto">
+        <span class="badge rounded-pill text-bg-success" id="sensorStatus" role="status">Sensori: online</span>
+        <span class="badge rounded-pill text-bg-secondary" id="demoBadge">Demotila</span>
         <button class="btn btn-outline-secondary btn-sm" id="settingsButton" type="button" aria-haspopup="dialog" aria-controls="settings">Asetukset</button>
       </div>
     </div>
@@ -77,10 +79,19 @@
       </div></section>
       <section class="col-12 col-lg-6"><div class="card h-100">
         <div class="card-body">
-          <h2 class="h5 card-title">Työpisteen olosuhteet</h2>
-          <p class="text-body-secondary mb-3" id="conditions">Viimeiset 6 tuntia</p>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h2 class="h5 card-title mb-0">Työpisteen olosuhteet</h2>
+            <select class="form-select form-select-sm w-auto" id="conditionsRange" aria-label="Työpisteen olosuhteiden aikaväli">
+              <option value="1" selected>Tämä päivä</option>
+              <option value="6h">Viimeiset 6 tuntia</option>
+              <option value="7">Viimeiset 7 päivää</option>
+              <option value="14">Viimeiset 14 päivää</option>
+              <option value="30">Viimeiset 30 päivää</option>
+            </select>
+          </div>
+          <p class="text-body-secondary mb-3" id="conditions"></p>
           <div class="chart">
-            <canvas id="conditionsChart" role="img" aria-label="Lämpötila ja ilmankosteus viimeisen kuuden tunnin aikana"></canvas>
+            <canvas id="conditionsChart" role="img" aria-label="Lämpötila ja ilmankosteus valitulla aikavälillä"></canvas>
             <p class="chart-empty" id="conditionsEmpty" hidden>Ei lämpötila- tai kosteusmittauksia tältä ajalta.</p>
           </div>
         </div>
@@ -103,7 +114,7 @@
     <section class="card" aria-labelledby="sessionsTitle">
       <div class="card-body pb-2"><h2 class="h5 card-title" id="sessionsTitle">Tämän päivän läsnäolojaksot</h2></div>
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="sessions-table table table-hover align-middle mb-0">
           <thead><tr><th scope="col">Alkoi</th><th scope="col">Päättyi</th><th scope="col">Kesto</th></tr></thead>
           <tbody id="sessions"></tbody>
         </table>
@@ -134,6 +145,7 @@
             <option value="demo">Demomittaukset</option>
             <option value="live">ESP32-mittaukset</option>
           </select>
+          <a class="btn btn-outline-primary btn-sm mt-3" id="openSimulator" href="simulator.html" target="workstationSimulator">Avaa simulaatio-ohjaus</a>
         </div>
       </div>
       <div class="modal-footer">

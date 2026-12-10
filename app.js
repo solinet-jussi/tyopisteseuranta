@@ -18,7 +18,9 @@ let readings = [];
 let lastDevice;
 let control = { desired: false, changedAt: 0 };
 let demoOutput = false;
-let demoStart = Date.now();
+let demoMinute;
+let demoSimulation;
+let renderedSimulation;
 let error = "";
 let requestVersion = 0;
 let loading = false;
@@ -33,21 +35,23 @@ function durationExact(ms) {
   return ms < MINUTE ? `${Math.floor(ms / 1000)} s` : duration(ms);
 }
 
-async function getJson(url, options = {}) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000), ...options });
-  if (!response.ok) throw new Error("Yhteys paikalliseen palvelimeen epäonnistui.");
-  return response.json();
-}
-
 function setControl(next) {
   if (next.changedAt >= control.changedAt) control = next;
 }
 
 async function refresh() {
-  if (mode === "demo" || loading) return;
+  if (loading) return;
   const version = requestVersion;
   loading = true;
   try {
+    if (mode === "demo") {
+      const simulation = await fetchSimulation();
+      if (version === requestVersion) {
+        demoSimulation = simulation;
+        error = "";
+      }
+      return;
+    }
     const after = readings.at(-1)?.id ?? 0;
     const payload = await getJson(`/api/state?after=${after}`);
     if (version !== requestVersion) return;
@@ -63,7 +67,8 @@ async function refresh() {
   } finally {
     if (version === requestVersion) {
       loading = false;
-      render(true);
+      const minute = Math.floor(Date.now() / MINUTE);
+      render(mode === "live" || demoSimulation !== renderedSimulation || demoMinute !== minute);
     }
   }
 }
@@ -72,9 +77,11 @@ function openMode(next) {
   requestVersion += 1;
   mode = next;
   readings = [];
+  renderedSimulation = null;
+  ui.openSimulator.hidden = mode !== "demo";
+  ui.demoBadge.hidden = mode !== "demo";
   lastDevice = null;
   control = { desired: false, changedAt: 0 };
-  demoStart = Date.now();
   loading = false;
   changingOutput = false;
   error = "";
@@ -130,14 +137,20 @@ const conditionsChart = new Chart(ui.conditionsChart, {
   options: {
     ...chartBase,
     parsing: false,
-    elements: { point: { radius: 2, hoverRadius: 4 }, line: { borderWidth: 2 } },
-    spanGaps: DATA_GAP,
+    elements: { point: {
+      radius: ({ dataset, dataIndex }) => {
+        const points = dataset.data;
+        return points[dataIndex - 1]?.y == null && points[dataIndex + 1]?.y == null ? 2 : 0;
+      },
+      hitRadius: 6, hoverRadius: 4,
+    }, line: { borderWidth: 2 } },
+    interaction: { mode: "nearest", axis: "x", intersect: false },
     plugins: {
       legend: { labels: { usePointStyle: true, boxWidth: 8 } },
-      tooltip: { callbacks: { title: items => timeLabel(items[0].parsed.x) } },
+      tooltip: { callbacks: { title: items => `${dateFormat.format(items[0].parsed.x)} klo ${timeLabel(items[0].parsed.x)}` } },
     },
     scales: {
-      x: { type: "linear", ticks: { callback: timeLabel, maxTicksLimit: 5 }, grid: { display: false } },
+      x: { type: "linear", afterBuildTicks: conditionsTicks, ticks: { maxRotation: 0 }, grid: { display: false } },
       temperature: { position: "left", ticks: { callback: value => `${decimalFormat.format(value)}°` } },
       humidity: { position: "right", ticks: { callback: value => `${decimalFormat.format(value)} %` }, grid: { drawOnChartArea: false } },
     },
@@ -158,28 +171,82 @@ function renderCharts(summary, samples, now) {
   }));
   historyChart.update();
 
-  const start = now - 6 * 60 * MINUTE;
-  const recent = samples.filter(sample => sample.time >= start && sample.time <= now);
+  renderConditions(samples, now);
+}
+
+function conditionsTicks(scale) {
+  const ticks = [];
+  if (Number(ui.conditionsRange.value) > 1) {
+    const stride = Math.ceil(Number(ui.conditionsRange.value) / 5);
+    for (let day = 0; localMidnight(scale.min, day) <= scale.max; day += stride) {
+      ticks.push({ value: localMidnight(scale.min, day) });
+    }
+  } else {
+    const minutes = (scale.max - scale.min) / MINUTE;
+    const stride = [1, 5, 15, 30, 60, 120, 180, 240, 360].find(step => minutes <= step * 6);
+    const midnight = localMidnight(scale.min);
+    const first = Math.ceil((scale.min - midnight) / (stride * MINUTE));
+    for (let time = midnight + first * stride * MINUTE; time <= scale.max; time += stride * MINUTE) {
+      ticks.push({ value: time });
+    }
+  }
+  scale.ticks = ticks;
+}
+
+// Keep peaks and the ends of continuous segments visible even in a month-wide plot.
+function conditionsPoints(samples, field, start, now) {
+  const points = [];
+  const bucketWidth = Math.max(MINUTE, (now - start) / 300);
+  let bucket;
+  let previous;
+  let low;
+  let high;
+  function flush() {
+    if (!low) return;
+    const extremes = low.time <= high.time ? [low, high] : [high, low];
+    for (const sample of [...extremes, previous]) {
+      if (sample.time > points.at(-1).x) points.push({ x: sample.time, y: sample[field] });
+    }
+  }
+  for (const sample of samples) {
+    if (sample.time < start || sample.time > now || !Number.isFinite(sample[field])) continue;
+    const nextBucket = Math.floor((sample.time - start) / bucketWidth);
+    const gap = previous && sample.time - previous.time > DATA_GAP;
+    if (gap || bucket !== nextBucket) {
+      flush();
+      if (gap) points.push({ x: previous.time + 1, y: null });
+      if (!previous || gap) points.push({ x: sample.time, y: sample[field] });
+      low = high = sample;
+      bucket = nextBucket;
+    } else {
+      if (sample[field] < low[field]) low = sample;
+      if (sample[field] > high[field]) high = sample;
+    }
+    previous = sample;
+  }
+  flush();
+  return points;
+}
+
+function renderConditions(samples, now) {
+  const range = ui.conditionsRange.value;
+  const start = range === "6h" ? now - 360 * MINUTE : localMidnight(now, 1 - Number(range));
   const latest = [];
   for (const [index, field] of ["temperature", "humidity"].entries()) {
-    const minuteValues = new Map();
-    for (const sample of recent) {
-      if (Number.isFinite(sample[field])) {
-        minuteValues.set(Math.floor(sample.time / MINUTE), { x: sample.time, y: sample[field] });
-      }
-    }
-    const points = [...minuteValues.values()];
+    const points = conditionsPoints(samples, field, start, now);
     latest.push(points.at(-1)?.y ?? null);
     conditionsChart.data.datasets[index].data = points;
     conditionsChart.options.scales[field].display = points.length > 0;
   }
-  conditionsChart.options.scales.x.min = start;
-  conditionsChart.options.scales.x.max = now;
+  const x = conditionsChart.options.scales.x;
+  x.min = start;
+  x.max = Math.max(now, start + MINUTE);
+  x.ticks.callback = Number(range) > 1 ? value => dateFormat.format(value) : timeLabel;
   const available = latest.some(value => value !== null);
   ui.conditionsEmpty.hidden = available;
   ui.conditionsChart.style.visibility = available ? "visible" : "hidden";
   const values = latest.map((value, index) => value === null ? null : `${decimalFormat.format(value)} ${["°C", "%"][index]}`).filter(Boolean);
-  ui.conditions.textContent = available ? `Viimeiset 6 tuntia · viimeksi ${values.join(" / ")}` : "Viimeiset 6 tuntia";
+  ui.conditions.textContent = available ? `Viimeisin mittaus · ${values.join(" / ")}` : "";
   conditionsChart.update();
 }
 
@@ -199,9 +266,16 @@ function renderOutput(deviceFresh) {
 }
 
 function render(withCharts = false) {
-  const now = Date.now();
   const isDemo = mode === "demo";
-  const samples = isDemo ? demoReadings(demoStart, now) : readings;
+  const simulation = isDemo ? demoSimulation : null;
+  const now = Math.max(Date.now(), simulation?.changes.at(-1)?.time ?? 0);
+  const minute = Math.floor(now / MINUTE);
+  if (simulation && (demoMinute !== minute || renderedSimulation !== simulation)) {
+    readings = demoReadings(now, simulation.changes);
+    demoMinute = minute;
+    renderedSimulation = simulation;
+  }
+  const samples = readings;
   const summary = summarize(samples, now, withCharts ? Number(ui.historyRange.value) : 1);
   const current = summary.current;
   const currentDuration = current ? current.end - current.start : 0;
@@ -211,11 +285,12 @@ function render(withCharts = false) {
   const latest = samples.at(-1);
 
   ui.date.textContent = headingFormat.format(now);
-  updateText(ui.source, isDemo ? "Demodata" : deviceFresh ? "ESP32 yhteydessä" : "Odotetaan ESP32:ta");
-  ui.source.classList.toggle("text-bg-secondary", isDemo);
-  ui.source.classList.toggle("text-bg-success", !isDemo && deviceFresh);
-  ui.source.classList.toggle("text-bg-warning", !isDemo && !deviceFresh);
-  ui.updated.textContent = isDemo ? "Simuloitu työpisteen mittaus" :
+  const sensorStatus = isDemo ? "online" : deviceFresh ? "yhteydessä" :
+    lastDevice ? "yhteys katkennut" : "odotetaan ESP32:ta";
+  updateText(ui.sensorStatus, `Sensori: ${sensorStatus}`);
+  ui.sensorStatus.classList.toggle("text-bg-success", isDemo || Boolean(deviceFresh));
+  ui.sensorStatus.classList.toggle("text-bg-warning", !isDemo && !deviceFresh);
+  ui.updated.textContent = isDemo ? (simulation ? `klo ${timeLabel(now)}` : "Ladataan simulaatiota…") :
     latest ? `Viimeisin mittaus klo ${timeLabel(latest.time)}${deviceFresh ? "" : " · yhteys katkesi"}` :
       loading ? "Ladataan mittauksia…" : "Ei vielä ESP32-mittauksia";
   updateText(ui.message, error);
@@ -234,8 +309,18 @@ function render(withCharts = false) {
   renderTable(summary);
 }
 
+ui.conditionsRange.addEventListener("change", () => render(true));
 ui.historyRange.addEventListener("change", () => render(true));
 ui.settingsButton.addEventListener("click", () => ui.settings.showModal());
+ui.openSimulator.addEventListener("click", event => {
+  const popup = window.open(ui.openSimulator.href, ui.openSimulator.target, "popup,width=410,height=320");
+  if (popup) {
+    event.preventDefault();
+    popup.focus();
+  }
+  ui.settings.close();
+});
+window.addEventListener("focus", () => void refresh());
 ui.sourceMode.addEventListener("change", () => openMode(ui.sourceMode.value));
 ui.interval.addEventListener("change", () => {
   localStorage.setItem("workstation.breakMinutes", ui.interval.value);
@@ -274,7 +359,11 @@ ui.output.addEventListener("change", async () => {
   }
 });
 
-if (new URLSearchParams(location.search).get("source") === "esp32") openMode("live");
-else render(true);
-setInterval(() => mode === "demo" ? render(true) : refresh(), 5000);
-setInterval(() => render(), 1000);
+openMode(new URLSearchParams(location.search).get("source") === "esp32" ? "live" : "demo");
+setInterval(() => {
+  if (mode === "live") void refresh();
+}, 5000);
+setInterval(() => {
+  if (mode === "demo") void refresh();
+  else render();
+}, 1000);

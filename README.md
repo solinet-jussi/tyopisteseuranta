@@ -23,6 +23,16 @@ merkkivalon kaksisuuntainen ohjaus.
    demotilaan. Voit kokeilla yläpalkin asetuksista taukovälin säätöä ja
    pääsivulta merkkivalon ohjausta.
 
+   Avaa demotilassa **Asetukset → Avaa simulaatio-ohjaus**. Erillisen ikkunan
+   **Poissa** päättää käynnissä olevan jakson ja **Paikalla** aloittaa uuden.
+   Demo käyttää paikallista kellonaikaa. Lähtötilanteessa näkyvät päättynyt
+   läsnäolojakso, yksi poissaolo ja käynnissä oleva läsnäolojakso. Vuorokauden
+   alussa esimerkkijaksot lyhenevät päivän alusta kuluneen ajan mukaan.
+   **Palauta lähtötilanne** muodostaa esimerkin uudelleen ja palauttaa tilaksi
+   **Paikalla**.
+   Demotila tallennetaan paikallisen palvelimen SQLite-tietokantaan. Kaikki
+   samaan palvelimeen yhdistetyt selaimet päivittyvät noin sekunnissa.
+
 Tarkista palvelun tila komennolla `docker compose ps` ja lokit komennolla
 `docker compose logs -f dashboard`. Jos portti 8080 on varattu, kopioi
 `.env.example` tiedostoksi `.env`, muuta `DASHBOARD_PORT`-arvoa ja aja
@@ -78,7 +88,7 @@ on tarkoitettu ryhmän omaan, luotettuun lähiverkkoon.
 ### 3. Varmista yhteys ja merkkivalon ohjaus
 
 Valitse dashboardista **Asetukset → Datalähde → ESP32-mittaukset**. Kun
-ensimmäinen mittaus saapuu, yläpalkissa lukee **ESP32 yhteydessä**. Kokeile
+ensimmäinen mittaus saapuu, yläpalkissa lukee **Sensori: yhteydessä**. Kokeile
 merkkivaloa selaimesta. ESP32 lähettää mittauksen noin 20 sekunnin välein ja
 kuittaa uuden tilan ohjausta seuraavassa mittauksessa. Kuittaukseen voi
 kulua noin 40–45 sekuntia.
@@ -144,11 +154,16 @@ ilman vahvaa havaintoa. Kun laite on ensin tunnistanut läsnäolon, se alkaa
 siirtää molempien anturien perusarvoja hitaasti kohti uusia lukemia, kun
 kahden minuutin liukuva keskiarvo ja 10 viimeistä peräkkäistä mittausta
 osoittavat rauhallista signaalia. Pelkkä viiden minuutin aikakatkaisu ei
-käynnistä päivitystä. Kynnysarvot ovat prototyypin oletuksia. Dashboard
-laskee läsnäoloajan ESP32:n ilmoittamasta läsnäolotilasta. Se käyttää selaimen
-paikallista vuorokautta ja katkaisee laskennan yli 90 sekunnin mittauskatkossa.
-Poissaolojakso lasketaan päättyneeksi, kun havaitun poistumisen jälkeen
-palataan työpisteelle. Taukomuistutuksen ajastin perustuu käynnissä olevan
+käynnistä päivitystä. Kynnysarvot ovat prototyypin oletuksia.
+
+Dashboard arvioi läsnäoloajan ESP32:n ilmoituksista. Yhtenäisessä mittaussarjassa
+jakso alkaa ensimmäisestä paikalla-ilmoituksesta ja päättyy ensimmäiseen
+poissa-ilmoitukseen. Tunnistusviive ja noin 20 sekunnin lähetysväli vaikuttavat
+kumpaankin ajankohtaan. Viimeistä vahvaa havaintoa voi seurata myös hiljaista
+työskentelyä, joten se olisi epävarma arvio lähtöhetkestä. Dashboard käyttää
+selaimen paikallista vuorokautta ja katkaisee laskennan yli 90 sekunnin mittauskatkossa.
+Päivän poissaolojakso lasketaan päättyneeksi, kun poistuminen ja paluu
+tapahtuvat saman päivän aikana. Taukomuistutuksen ajastin perustuu käynnissä olevan
 läsnäolojakson kestoon.
 Läsnäoloaika-kuvaajassa voi valita 7, 14 tai 30 päivää kuluva päivä mukaan
 luettuna. Mittauksia säilytetään 31 vuorokauden ajalta. Päivät ilman

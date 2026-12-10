@@ -17,13 +17,17 @@ from urllib.parse import parse_qs, urlsplit
 ROOT = Path(__file__).resolve().parent
 DATABASE = Path(os.environ.get("DASHBOARD_DB", ROOT / "data" / "workstation.sqlite3"))
 DEVICE_KEY = os.environ.get("DASHBOARD_DEVICE_KEY", "")
-KEEP_MS = 31 * 24 * 60 * 60 * 1000
+DAY_MS = 24 * 60 * 60 * 1000
+KEEP_MS = 31 * DAY_MS
 STATIC = {
     "/": "index.html",
     "/index.html": "index.html",
     "/styles.css": "styles.css",
     "/app.js": "app.js",
     "/analytics.js": "analytics.js",
+    "/simulation.js": "simulation.js",
+    "/simulator.html": "simulator.html",
+    "/simulator.js": "simulator.js",
     "/vendor/bootstrap.min.css": "vendor/bootstrap.min.css",
     "/vendor/chart.umd.min.js": "vendor/chart.umd.min.js",
 }
@@ -64,6 +68,11 @@ def initialize():
                 changed_at INTEGER NOT NULL
             );
             INSERT OR IGNORE INTO output VALUES (1, 0, 0);
+            CREATE TABLE IF NOT EXISTS simulation (
+                day INTEGER PRIMARY KEY,
+                started_at INTEGER NOT NULL,
+                changes TEXT NOT NULL
+            );
         """)
 
 
@@ -127,6 +136,8 @@ class DashboardHandler(Handler):
         target = urlsplit(self.path)
         if target.path == "/api/state":
             self.get_state(target.query)
+        elif target.path == "/api/simulation":
+            self.simulation(target.query)
         elif target.path in STATIC:
             path = ROOT / STATIC[target.path]
             mime_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -156,9 +167,65 @@ class DashboardHandler(Handler):
                 "control": output_state(connection),
             })
 
+    def simulation(self, query):
+        raw_day = parse_qs(query).get("day", [""])[0]
+        if not raw_day.isascii() or not raw_day.isdecimal() or len(raw_day) > 15:
+            self.error(HTTPStatus.BAD_REQUEST, "Virheellinen simulaatiopäivä")
+            return
+        day = int(raw_day)
+        if not -60_000 <= now_ms() - day <= DAY_MS + 3_600_000:
+            self.error(HTTPStatus.BAD_REQUEST, "Simulaatiopäivä ei vastaa nykyhetkeä")
+            return
+
+        updating = self.command == "PUT"
+        present = None
+        if updating:
+            try:
+                payload = self.read_json()
+                if payload == {"reset": True} and payload["reset"] is True:
+                    pass
+                elif payload.keys() == {"present"} and type(payload["present"]) is bool:
+                    present = payload["present"]
+                else:
+                    raise ValueError("Anna present totuusarvona tai reset arvolla true")
+            except (ValueError, TimeoutError) as error:
+                self.error(HTTPStatus.BAD_REQUEST, str(error))
+                return
+
+        with database() as connection:
+            if updating:
+                connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT started_at, changes FROM simulation WHERE day = ?", (day,)
+            ).fetchone()
+            if row is None:
+                connection.execute(
+                    "INSERT OR IGNORE INTO simulation VALUES (?, ?, '[]')", (day, now_ms())
+                )
+                connection.execute("DELETE FROM simulation WHERE day < ?", (day - 2 * DAY_MS,))
+                row = connection.execute(
+                    "SELECT started_at, changes FROM simulation WHERE day = ?", (day,)
+                ).fetchone()
+            started_at = row["started_at"]
+            changes = json.loads(row["changes"])
+            if updating:
+                if present is None:
+                    started_at, changes = now_ms(), []
+                elif present != (changes[-1]["present"] if changes else True):
+                    changes.append({"time": now_ms(), "present": present})
+                connection.execute(
+                    "UPDATE simulation SET started_at = ?, changes = ? WHERE day = ?",
+                    (started_at, json.dumps(changes), day),
+                )
+        self.json(HTTPStatus.OK, {"startedAt": started_at, "changes": changes})
+
     def do_PUT(self):
         if not self.is_local_host():
             self.error(HTTPStatus.FORBIDDEN, "Dashboard avataan omalta koneelta")
+            return
+        target = urlsplit(self.path)
+        if target.path == "/api/simulation":
+            self.simulation(target.query)
             return
         if self.path != "/api/output":
             self.error(HTTPStatus.NOT_FOUND, "Osoitetta ei löydy")
